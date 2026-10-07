@@ -43,9 +43,10 @@
 
 ## 🇬🇧 English
 
-**No Font Asset Creator. No character set. No `□□□`.**
-Drop a font file on a label and it is drawn from that file — every glyph, every
-script, rasterized the moment it is first needed.
+**No Font Asset Creator. No SDF asset to bake. No character set. No `□□□`.**
+Drop a `.ttf` or `.otf` on a TextMeshPro label and it is drawn from that file —
+every glyph, every script, rasterized the moment it is first needed. There is
+nothing to convert: the font file stays the only source.
 
 And Persian, Arabic and Urdu come out **joined and in reading order**, using the
 font's own OpenType tables — so modern faces like Vazirmatn, Sahel, Shabnam,
@@ -155,6 +156,11 @@ Hebrew word in it finds that word's letters.
   get a field of their own.
 - **🤝 Polite.** Rich-text tags are never shaped or reordered, and `label.text`
   is never written to.
+- **🪟 Your Editor windows too.** IMGUI joins nothing and reorders nothing.
+  `DirectDisplayText.Prepare(text, DirectDisplayText.RightToLeft)` returns any
+  string ready to draw in a window, a tooltip or a log line. **Unity DocSnap**
+  finds it on its own: with both packages installed, DocSnap's windows show
+  Persian joined and right to left, with nothing to set up.
 
 <details>
 <summary><b>Under the hood, and the honest limits</b></summary>
@@ -221,9 +227,10 @@ Unity **2021.3+** and **TextMeshPro** (bundled with Unity). Nothing else.
 مربع خالی (`□`) می‌بینی، همین پکیج حلش می‌کند — بدون فارسی‌ساز جداگانه، بدون RTLTMPro و
 بدون دست‌کاری رشته‌ها. [صفحه‌ی افزونه و ویدیوهای آموزشی فارسی](https://amircollider.com/unity-directtmp)
 
-**بدون Font Asset Creator، بدون انتخاب کاراکتر، بدون `□□□`.**
-فایل فونت را روی لیبل بگذارید و همان لیبل مستقیماً از همان فایل کشیده می‌شود —
-هر گلیف، هر خط، درست همان لحظه‌ای که لازم شود.
+**بدون Font Asset Creator، بدون ساختن فونت SDF، بدون انتخاب کاراکتر، بدون `□□□`.**
+فایل `.ttf` یا `.otf` را روی لیبل TextMeshPro بگذارید و همان لیبل مستقیماً از همان
+فایل کشیده می‌شود — هر گلیف، هر خط، درست همان لحظه‌ای که لازم شود. چیزی برای تبدیل
+نیست؛ فایل فونت تنها منبع می‌ماند.
 
 و فارسی، عربی و اردو **چسبیده و با ترتیب درست** در می‌آیند، آن هم با استفاده از
 جدول‌های OpenType خودِ فونت — پس وزیرمتن، ساحل، شبنم، ایران‌سنس و نوتو دقیقاً
@@ -334,6 +341,11 @@ label.font = DirectTMP.LoadFromFile(path);   // یک .ttf روی دیسک، در
   تنها چیزی است که هیچ فونت متنی ندارد، برای همین فیلد جدا دارد.
 - **🤝 مؤدب.** تگ‌های Rich Text هرگز شکل‌دهی یا جابه‌جا نمی‌شوند و چیزی در
   `label.text` نوشته نمی‌شود.
+- **🪟 پنجره‌های ادیتور هم.** IMGUI نه حروف را می‌چسباند نه ترتیب را درست می‌کند.
+  `DirectDisplayText.Prepare(text, DirectDisplayText.RightToLeft)` هر رشته‌ای را
+  آماده‌ی نمایش در پنجره، تول‌تیپ یا لاگ برمی‌گرداند. **Unity DocSnap** خودش پیدایش
+  می‌کند: وقتی هر دو پکیج نصب باشند، فارسیِ پنجره‌های DocSnap چسبیده و راست‌به‌چپ
+  نشان داده می‌شود، بدون هیچ تنظیمی.
 
 <details>
 <summary><b>پشت صحنه، و محدودیت‌های صادقانه</b></summary>
@@ -387,8 +399,8 @@ label.font = DirectTMP.LoadFromFile(path);   // یک .ttf روی دیسک، در
 
 ## 🇯🇵 日本語
 
-**Font Asset Creator も、文字セットの指定も、`□□□` も、もうありません。**
-ラベルにフォントファイルを渡せば、そのラベルはそのファイルから描画されます。
+**Font Asset Creator も、SDF アセットの焼き込みも、文字セットの指定も、`□□□` も、もうありません。**
+TextMeshPro のラベルに `.ttf` / `.otf` を渡せば、そのラベルはそのファイルから描画されます。
 グリフは最初に必要になった瞬間にラスタライズされるので、事前準備はゼロです。
 
 さらにペルシャ語・アラビア語・ウルドゥー語は、フォント自身の OpenType テーブルを
@@ -499,6 +511,11 @@ label.font = DirectTMP.LoadFromFile(path);   // ランタイムに .ttf を直�
   どのテキストフォントにも入っていないため、専用の欄があります。
 - **🤝 行儀がよい。** リッチテキストタグを整形・並べ替えすることはなく、
   `label.text` に書き込むこともありません。
+- **🪟 エディタのウィンドウにも。** IMGUI は文字の連結も並べ替えもしません。
+  `DirectDisplayText.Prepare(text, DirectDisplayText.RightToLeft)` は、ウィンドウや
+  ツールチップ、ログにそのまま描ける文字列を返します。**Unity DocSnap** は自動で
+  これを見つけるので、両方のパッケージが入っていれば DocSnap のウィンドウの
+  ペルシャ語は連結されて右から左に表示されます。設定は不要です。
 
 <details>
 <summary><b>仕組みと、正直な制限</b></summary>

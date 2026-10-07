@@ -5,6 +5,36 @@ All notable changes to **Unity DirectTMP** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.15]
+
+### Fixed
+- **Persian in Unity DocSnap's windows works again with DirectTMP installed.**
+  DocSnap draws its Editor windows with IMGUI, which joins nothing and reorders
+  nothing, and it has always handed its Persian strings to this package to be
+  prepared — finding it by name, through reflection, so that it builds with or
+  without DirectTMP in the project. The name it looks for,
+  `UnityDirectTMP.DirectDisplayText.Prepare(string, int)`, was not part of the
+  2.1.x releases, so the lookup quietly found nothing and every Persian window
+  stayed a row of separate letters running backwards, with the fix installed
+  right beside it. The class is back (see Added), and DocSnap 1.0.6 also finds
+  the two halves it is made of in older 2.x releases.
+
+### Added
+- **`DirectDisplayText` — Persian and Arabic for text that is not a
+  TextMeshPro label.** `Prepare(text)` and `Prepare(text, direction)` return
+  the text as it should be drawn by IMGUI, an Editor window, a tooltip or a
+  log line: Arabic-script letters joined (as Unicode presentation forms, which
+  the Editor's fonts and their operating-system fallbacks carry) and every
+  paragraph in reading order. `RightToLeft` forces the paragraph direction —
+  what a window whose language is Persian wants, because its lines often open
+  with an English word. Line endings of every kind are kept where they were,
+  rich-text tags are never touched, and text with nothing to join or reorder
+  comes back as it was, so a caller can send every string it draws through it.
+  Pure C#, no Unity types.
+
+  The signature is a contract other packages depend on, and the file says so;
+  `DirectDisplayTextTests` fails the build if it ever changes again.
+
 ## [2.1.14]
 
 ### Added
