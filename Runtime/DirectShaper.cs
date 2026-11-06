@@ -72,6 +72,16 @@ namespace UnityDirectTMP
         public static string Shape(string text)
             => Shape(text, DirectJoining.PresentationForm, DefaultLigature, null);
 
+        /// <summary>
+        /// The same, filling <paramref name="sourceIndices"/> with the index in
+        /// <paramref name="text"/> each character of the result came from - what
+        /// <see cref="DirectRichText.Shape(string, DirectRichText.Shaper)"/> needs to
+        /// keep tags where they were once a ZWNJ has gone and a lam-alef has become one
+        /// character.
+        /// </summary>
+        public static string Shape(string text, List<int> sourceIndices)
+            => Shape(text, DirectJoining.PresentationForm, DefaultLigature, sourceIndices);
+
         private static char DefaultLigature(char alef, DirectForm form)
         {
             char[] pair = DirectJoining.LamAlef(alef);

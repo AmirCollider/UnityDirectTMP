@@ -146,7 +146,7 @@ namespace UnityDirectTMP
 
             for (int i = 0; i < text.Length; i++)
             {
-                DirectBidiClass type = Classify(text[i]);
+                DirectBidiClass type = ClassifyAt(text, i);
                 if (type == DirectBidiClass.R || type == DirectBidiClass.AL) { return true; }
             }
             return false;
@@ -163,7 +163,7 @@ namespace UnityDirectTMP
 
             for (int i = 0; i < text.Length; i++)
             {
-                switch (Classify(text[i]))
+                switch (ClassifyAt(text, i))
                 {
                     case DirectBidiClass.L: return false;
                     case DirectBidiClass.R:
@@ -253,26 +253,76 @@ namespace UnityDirectTMP
         private static string ReorderLine(string text, int paragraphDirection, List<int> sourceIndices, int offset)
         {
             if (string.IsNullOrEmpty(text)) { return text; }
+            return ReorderParagraph(text, paragraphDirection, null, sourceIndices, offset);
+        }
 
+        // ==========================================
+        // One paragraph, laid out on several lines.
+        //
+        // UAX #9 resolves a PARAGRAPH and then lays out
+        // its LINES: rules P to I run once, over the whole
+        // paragraph, and only L1 and L2 run per display
+        // line. Reordering each wrapped line as if it were
+        // a paragraph of its own gets two things wrong,
+        // and the first one is visible on every long
+        // Persian label:
+        //
+        //   * the direction. A line's own first strong
+        //     character is not the paragraph's. A Persian
+        //     sentence that wraps just before "TextMeshPro"
+        //     put that line down left to right, its words
+        //     in the wrong order, while every other line
+        //     read correctly;
+        //
+        //   * the neutrals at the edges. Punctuation at the
+        //     end of a line is resolved by the word that
+        //     follows it on the NEXT line, and a line on its
+        //     own cannot see that word.
+        //
+        // lineStarts are the indices in paragraph where
+        // each line after the first begins, in order; a
+        // repeat is an empty line, and so is a 0 (the
+        // first line had nothing on it). The lines come
+        // back joined by '\n'; sourceIndices, when given,
+        // records -1 for each of those and the source
+        // index for every other character.
+        // ==========================================
+        internal static string ReorderLines(string paragraph, int paragraphDirection, IList<int> lineStarts, List<int> sourceIndices)
+        {
+            if (sourceIndices != null) { sourceIndices.Clear(); }
+            if (paragraph == null) { paragraph = string.Empty; }
+            return ReorderParagraph(paragraph, paragraphDirection, lineStarts, sourceIndices, 0);
+        }
+
+        /// <summary>
+        /// The paragraph level rules P2 and P3 give this text: 1 when its first strong
+        /// character is right-to-left, 0 otherwise. A forced direction is returned as it is.
+        /// </summary>
+        internal static int ParagraphLevel(string text, int paragraphDirection)
+        {
+            if (paragraphDirection == LeftToRight || paragraphDirection == RightToLeft) { return paragraphDirection; }
+            return IsRightToLeftParagraph(text) ? 1 : 0;
+        }
+
+        private static string ReorderParagraph(string text, int paragraphDirection, IList<int> lineStarts, List<int> sourceIndices, int offset)
+        {
             // --- X9: boundary neutrals are removed outright. ---
-            var chars = new List<char>(text.Length);
-            var kept = sourceIndices == null ? null : new List<int>(text.Length);
-            for (int i = 0; i < text.Length; i++)
+            int length = text.Length;
+            var chars = new List<char>(length);
+            var from = new List<int>(length);
+            var kept = new List<DirectBidiClass>(length);
+            for (int i = 0; i < length; i++)
             {
-                if (Classify(text[i]) == DirectBidiClass.BN) { continue; }
+                DirectBidiClass type = ClassifyAt(text, i);
+                if (type == DirectBidiClass.BN) { continue; }
                 chars.Add(text[i]);
-                if (kept != null) { kept.Add(offset + i); }
+                from.Add(i);
+                kept.Add(type);
             }
-            if (chars.Count == 0) { return string.Empty; }
 
             int count = chars.Count;
-            var original = new DirectBidiClass[count];
-            var types = new DirectBidiClass[count];
-            for (int i = 0; i < count; i++)
-            {
-                original[i] = Classify(chars[i]);
-                types[i] = original[i];
-            }
+            var original = kept.ToArray();
+            var types = kept.ToArray();
 
             // --- P2 / P3 ---
             int paragraphLevel;
@@ -300,29 +350,100 @@ namespace UnityDirectTMP
             DirectBidiClass boundary = paragraphLevel == 1 ? DirectBidiClass.R : DirectBidiClass.L;
 
             ResolveWeakTypes(types, boundary);
+            ResolvePairedBrackets(chars, original, types, boundary);
             ResolveNeutralTypes(types, boundary);
 
             var levels = new int[count];
             ResolveImplicitLevels(types, levels, paragraphLevel);
 
-            ApplyLineBreakingLevels(original, levels, paragraphLevel);
-            MirrorInPlace(chars, levels);
+            var output = new System.Text.StringBuilder(count + (lineStarts == null ? 0 : lineStarts.Count));
+
+            // Each line is the kept characters whose source index falls in it.
+            int line = 0;
+            if (lineStarts != null)
+            {
+                for (int s = 0; s < lineStarts.Count; s++)
+                {
+                    int startsAt = lineStarts[s];
+                    if (startsAt < 0 || startsAt > length) { continue; }
+
+                    int end = line;
+                    while (end < count && from[end] < startsAt) { end++; }
+
+                    EmitLine(chars, from, original, levels, line, end, paragraphLevel, output, sourceIndices, offset);
+                    output.Append('\n');
+                    if (sourceIndices != null) { sourceIndices.Add(-1); }
+                    line = end;
+                }
+            }
+
+            EmitLine(chars, from, original, levels, line, count, paragraphLevel, output, sourceIndices, offset);
+            return output.ToString();
+        }
+
+        // L1 and L2 for one line of an already-resolved paragraph.
+        private static void EmitLine(
+            List<char> chars, List<int> from, DirectBidiClass[] original, int[] levels,
+            int start, int end, int paragraphLevel,
+            System.Text.StringBuilder output, List<int> sourceIndices, int offset)
+        {
+            int n = end - start;
+            if (n <= 0) { return; }
+
+            var lineOriginal = new DirectBidiClass[n];
+            var lineLevels = new int[n];
+            System.Array.Copy(original, start, lineOriginal, 0, n);
+            System.Array.Copy(levels, start, lineLevels, 0, n);
+
+            ApplyLineBreakingLevels(lineOriginal, lineLevels, paragraphLevel);
+
+            for (int i = 0; i < n; i++)
+            {
+                if ((lineLevels[i] & 1) == 0) { continue; }
+                if (Mirrors.TryGetValue(chars[start + i], out char mirrored)) { chars[start + i] = mirrored; }
+            }
 
             // L2 is a permutation, so it is applied to an array of positions
             // rather than to the characters themselves. The characters fall
             // out of it, and so does the map back to where each one started.
-            var order = new int[count];
-            for (int i = 0; i < count; i++) { order[i] = i; }
-            ReverseRuns(order, levels);
+            var order = new int[n];
+            for (int i = 0; i < n; i++) { order[i] = start + i; }
+            ReverseRuns(order, lineLevels);
+            KeepPairsTogether(order, chars);
 
-            var visual = new char[count];
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < n; i++)
             {
-                visual[i] = chars[order[i]];
-                if (kept != null) { sourceIndices.Add(kept[order[i]]); }
+                output.Append(chars[order[i]]);
+                if (sourceIndices != null) { sourceIndices.Add(offset + from[order[i]]); }
             }
+        }
 
-            return new string(visual);
+        // ==========================================
+        // A surrogate pair is ONE character.
+        //
+        // An emoji, or any character above U+FFFF, is two
+        // UTF-16 units. Reversing a right-to-left run
+        // reverses them along with everything else, and a
+        // low surrogate in front of its high surrogate is
+        // not a character at all: it draws as two boxes.
+        // Both halves are always given the same class (see
+        // ClassifyAt), so they always land side by side,
+        // just the wrong way round - and are put back.
+        // ==========================================
+        private static void KeepPairsTogether(int[] order, List<char> chars)
+        {
+            for (int i = 0; i + 1 < order.Length; i++)
+            {
+                if (order[i] == order[i + 1] + 1
+                    && char.IsLowSurrogate(chars[order[i]])
+                    && char.IsHighSurrogate(chars[order[i + 1]]))
+                {
+                    int swap = order[i];
+                    order[i] = order[i + 1];
+                    order[i + 1] = swap;
+                    i++;
+                }
+            }
         }
 
         // ==========================================
@@ -438,6 +559,130 @@ namespace UnityDirectTMP
                         if (lastStrong == DirectBidiClass.L) { types[i] = DirectBidiClass.L; }
                         break;
                 }
+            }
+        }
+
+        // ==========================================
+        // N0: brackets are resolved as PAIRS.
+        //
+        // Unicode 6.3 added this rule because N1 and N2
+        // look at a bracket's neighbours one bracket at
+        // a time, and the two halves of "(...)" can have
+        // different neighbours: in a left-to-right line,
+        // "(س/)1٠١" gave the opening bracket the Latin
+        // side and the closing one the Arabic number
+        // after it, and the pair came apart on screen.
+        // A pair takes the direction of what it encloses
+        // - the paragraph's own when it encloses any of
+        // that, the other one only when the text before
+        // the bracket already runs that way - and both
+        // halves always agree.
+        // ==========================================
+        private const string Openers = "([{⁅⁽₍⌈⌊〈⟨⟦⟪⦃⦅〈《「『【〔〖〘〚（［｛｟｢﹙﹛﹝";
+        private const string Closers = ")]}⁆⁾₎⌉⌋〉⟩⟧⟫⦄⦆〉》」』】〕〗〙〛）］｝｠｣﹚﹜﹞";
+
+        // U+2329 and U+3008 are the same bracket (canonically equivalent),
+        // and so are their closing halves.
+        private static int BracketOf(char c)
+        {
+            if (c == '〈') { c = '〈'; }
+            else if (c == '〉') { c = '〉'; }
+            int open = Openers.IndexOf(c);
+            if (open >= 0 && c != '〈') { return open + 1; }
+            int close = Closers.IndexOf(c);
+            return close >= 0 ? -(close + 1) : 0;
+        }
+
+        private static void ResolvePairedBrackets(List<char> chars, DirectBidiClass[] original, DirectBidiClass[] types, DirectBidiClass embedding)
+        {
+            // BD16: the pairs, found with a stack of at most 63 openers.
+            List<int> opens = null;
+            List<int> closes = null;
+            var stack = new List<int>();
+            for (int i = 0; i < chars.Count; i++)
+            {
+                if (types[i] != DirectBidiClass.ON) { continue; }
+                int bracket = BracketOf(chars[i]);
+                if (bracket > 0)
+                {
+                    if (stack.Count == 63) { break; }
+                    stack.Add(i);
+                }
+                else if (bracket < 0)
+                {
+                    for (int s = stack.Count - 1; s >= 0; s--)
+                    {
+                        if (BracketOf(chars[stack[s]]) != -bracket) { continue; }
+                        if (opens == null) { opens = new List<int>(); closes = new List<int>(); }
+                        opens.Add(stack[s]);
+                        closes.Add(i);
+                        stack.RemoveRange(s, stack.Count - s);
+                        break;
+                    }
+                }
+            }
+            if (opens == null) { return; }
+
+            // In the order of their opening brackets.
+            var pairs = new int[opens.Count];
+            for (int i = 0; i < pairs.Length; i++) { pairs[i] = i; }
+            System.Array.Sort(pairs, (a, b) => opens[a].CompareTo(opens[b]));
+
+            DirectBidiClass opposite = embedding == DirectBidiClass.L ? DirectBidiClass.R : DirectBidiClass.L;
+            foreach (int pair in pairs)
+            {
+                int open = opens[pair];
+                int close = closes[pair];
+
+                bool sameInside = false;
+                bool oppositeInside = false;
+                for (int k = open + 1; k < close; k++)
+                {
+                    DirectBidiClass strong = StrongOf(types[k]);
+                    if (strong == embedding) { sameInside = true; break; }
+                    if (strong == opposite) { oppositeInside = true; }
+                }
+
+                DirectBidiClass resolved;
+                if (sameInside)
+                {
+                    resolved = embedding;
+                }
+                else if (oppositeInside)
+                {
+                    DirectBidiClass before = embedding;
+                    for (int k = open - 1; k >= 0; k--)
+                    {
+                        DirectBidiClass strong = StrongOf(types[k]);
+                        if (strong != DirectBidiClass.ON) { before = strong; break; }
+                    }
+                    resolved = before == opposite ? opposite : embedding;
+                }
+                else
+                {
+                    continue;
+                }
+
+                types[open] = resolved;
+                types[close] = resolved;
+
+                // A mark on a bracket goes where the bracket goes.
+                for (int k = open + 1; k < types.Length && original[k] == DirectBidiClass.NSM; k++) { types[k] = resolved; }
+                for (int k = close + 1; k < types.Length && original[k] == DirectBidiClass.NSM; k++) { types[k] = resolved; }
+            }
+        }
+
+        // L or R for a strong type (numbers count as R here, as in N1), ON otherwise.
+        private static DirectBidiClass StrongOf(DirectBidiClass type)
+        {
+            switch (type)
+            {
+                case DirectBidiClass.L: return DirectBidiClass.L;
+                case DirectBidiClass.R:
+                case DirectBidiClass.AL:
+                case DirectBidiClass.EN:
+                case DirectBidiClass.AN: return DirectBidiClass.R;
+                default: return DirectBidiClass.ON;
             }
         }
 
@@ -640,13 +885,98 @@ namespace UnityDirectTMP
             { '\uFF08', '\uFF09' }, { '\uFF09', '\uFF08' }    // fullwidth parentheses
         };
 
-        private static void MirrorInPlace(List<char> chars, int[] levels)
+        // ==========================================
+        // One character, which may be two chars.
+        //
+        // Everything above U+FFFF - every emoji, the
+        // CJK extension blocks, Adlam, Hanifi Rohingya -
+        // is a surrogate PAIR, and a char-by-char look
+        // sees two halves that mean nothing on their own.
+        // Until 2.2.0 both halves were simply called
+        // left-to-right. That kept a pair from being torn
+        // apart, and it also made every emoji a strong
+        // LEFT-TO-RIGHT LETTER: "😀 سلام" was laid out as
+        // an English paragraph, and two emoji inside a
+        // Persian sentence came out in the opposite order
+        // to the one they were typed in. An emoji is a
+        // symbol, neutral like a full stop, and it is
+        // classified as one now; KeepPairsTogether puts
+        // a reversed pair back the right way round.
+        //
+        // Both halves of a pair always get the same class,
+        // so the rules treat the pair as the one character
+        // it is. A lone half is what it always was.
+        // ==========================================
+        private static DirectBidiClass ClassifyAt(string text, int i)
         {
-            for (int i = 0; i < chars.Count; i++)
+            char c = text[i];
+            if (!char.IsSurrogate(c)) { return Classify(c); }
+
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
             {
-                if ((levels[i] & 1) == 0) { continue; }
-                if (Mirrors.TryGetValue(chars[i], out char mirrored)) { chars[i] = mirrored; }
+                return ClassifyAstral(char.ConvertToUtf32(c, text[i + 1]), text, i);
             }
+            if (char.IsLowSurrogate(c) && i > 0 && char.IsHighSurrogate(text[i - 1]))
+            {
+                return ClassifyAstral(char.ConvertToUtf32(text[i - 1], c), text, i - 1);
+            }
+            return DirectBidiClass.L;
+        }
+
+        // The planes above the BMP, by block, the way the
+        // Unicode Character Database assigns them: the
+        // right-to-left area has right-to-left defaults
+        // (with its Arabic and number islands), the
+        // pictographic blocks are neutral, and everything
+        // else is a letter unless it is a mark.
+        private static DirectBidiClass ClassifyAstral(int u, string text, int at)
+        {
+            UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(text, at);
+
+            // Marks, and the format characters that build emoji
+            // sequences (the tag characters of a subdivision flag),
+            // stay with whatever they follow.
+            if (category == UnicodeCategory.NonSpacingMark
+                || category == UnicodeCategory.EnclosingMark
+                || category == UnicodeCategory.Format)
+            {
+                return DirectBidiClass.NSM;
+            }
+
+            if ((u >= 0x10800 && u <= 0x10FFF) || (u >= 0x1E800 && u <= 0x1EFFF))
+            {
+                if ((u >= 0x10E60 && u <= 0x10E7E) || (u >= 0x10D30 && u <= 0x10D39)) { return DirectBidiClass.AN; }
+                if (u == 0x1EEF0 || u == 0x1EEF1) { return DirectBidiClass.ON; }
+                if ((u >= 0x10D00 && u <= 0x10D3F)       // Hanifi Rohingya
+                    || (u >= 0x10EC0 && u <= 0x10EFF)    // Arabic Extended-C
+                    || (u >= 0x10F30 && u <= 0x10F6F)    // Sogdian
+                    || (u >= 0x1EC70 && u <= 0x1ECBF)    // Indic Siyaq Numbers
+                    || (u >= 0x1ED00 && u <= 0x1ED4F)    // Ottoman Siyaq Numbers
+                    || (u >= 0x1EE00 && u <= 0x1EEFF))   // Arabic Mathematical Alphabetic Symbols
+                {
+                    return DirectBidiClass.AL;
+                }
+                return DirectBidiClass.R;
+            }
+
+            if (u >= 0x1F000 && u <= 0x1FBFF)
+            {
+                if (u >= 0x1F100 && u <= 0x1F10A) { return DirectBidiClass.EN; }   // digit full stop, digit comma
+                if (u >= 0x1FBF0 && u <= 0x1FBF9) { return DirectBidiClass.EN; }   // segmented digits
+                if ((u >= 0x1F110 && u <= 0x1F12E)                                  // parenthesized letters
+                    || (u >= 0x1F130 && u <= 0x1F169)                               // squared and circled letters
+                    || (u >= 0x1F170 && u <= 0x1F1AC)                               // negative squared letters
+                    || (u >= 0x1F1E6 && u <= 0x1F1FF)                               // regional indicators (flags)
+                    || (u >= 0x1F200 && u <= 0x1F2FF))                              // enclosed ideographs
+                {
+                    return DirectBidiClass.L;
+                }
+                return DirectBidiClass.ON;                                          // emoji, cards, arrows, shapes
+            }
+
+            if (u >= 0x1D7CE && u <= 0x1D7FF) { return DirectBidiClass.EN; }       // mathematical digits
+
+            return DirectBidiClass.L;
         }
 
         // ==========================================

@@ -32,16 +32,19 @@ namespace UnityDirectTMP
             if (string.IsNullOrEmpty(text)) { return text; }
             if (!DirectJoining.NeedsShaping(text) && !DirectBidi.ContainsRightToLeft(text)) { return text; }
 
+            // One text, not one string per stretch between two tags: the
+            // letters are shaped as a sentence and reordered as a paragraph,
+            // and every tag stays on the characters it was written around.
+            return DirectRichText.Prepare(text, ShaperFor(asset), DirectBidi.AutoDirection);
+        }
+
+        // The font's own joining rules when there is a font, the Unicode
+        // presentation forms when there is not.
+        private static DirectRichText.Shaper ShaperFor(TMP_FontAsset asset)
+        {
             DirectFontJoiner joiner = asset == null ? null : DirectFontJoiner.For(asset);
-
-            return DirectRichText.Apply(text, segment =>
-            {
-                string shaped = joiner == null
-                    ? DirectShaper.Shape(segment)
-                    : joiner.Shape(segment);
-
-                return DirectBidi.Reorder(shaped);
-            });
+            if (joiner == null) { return DirectShaper.Shape; }
+            return joiner.Shape;
         }
 
         /// <summary>
@@ -64,10 +67,7 @@ namespace UnityDirectTMP
         {
             if (string.IsNullOrEmpty(text) || !DirectJoining.NeedsShaping(text)) { return text; }
 
-            DirectFontJoiner joiner = asset == null ? null : DirectFontJoiner.For(asset);
-
-            return DirectRichText.Apply(text, segment =>
-                joiner == null ? DirectShaper.Shape(segment) : joiner.Shape(segment));
+            return DirectRichText.Shape(text, ShaperFor(asset));
         }
 
         /// <summary>

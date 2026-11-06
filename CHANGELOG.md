@@ -5,6 +5,96 @@ All notable changes to **Unity DirectTMP** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0]
+
+### Fixed
+- **A tag in the middle of a Persian sentence no longer turns the sentence
+  around.** Text with tags in it was cut at every tag and each stretch between
+  two tags was put in reading order on its own - and the stretches were then
+  laid down in typed order, left to right. So `سلام <b>دنیا</b>` showed the
+  bold word on the wrong side of the plain one, `<color=yellow>۱۰۰</color> سکه`
+  printed its number at the end of the line instead of the start, a
+  `<sprite>` stayed at the left edge of a right-to-left line, and a letter
+  coloured on its own stopped joining the rest of its word. The README listed
+  this as a limit. It was a bug, and it is gone: the letters are now shaped as
+  one text and reordered as one paragraph, and every tag stays on the
+  characters it was written around (see `DirectRichText` under Added).
+
+- **Wrapped labels with tags drew the tags.** When a right-to-left label wraps,
+  each display line is reordered on its own - and the tags inside a line were
+  reordered with its letters, so `<b>` came out on screen as a literal `<b/>`
+  and the bold landed on another word. That is every wrapping Persian label
+  with any rich text in it, with "Fix wrapped lines" on, which is the default.
+
+- **A wrapped line of a Persian paragraph that began with an English word was
+  laid out left to right.** Each line took its direction from its own first
+  letter, so a sentence that happened to wrap just before "TextMeshPro" put that
+  one line in the wrong order while every other line read correctly. A line
+  takes its paragraph's direction now, and the paragraph is resolved once, as
+  UAX #9 asks: the full stop at the end of a line belongs to the sentence it
+  ends, whatever the next line starts with.
+
+- **Emoji were strong left-to-right letters.** Every character above U+FFFF is
+  two UTF-16 halves, and both halves were classified "left to right" so that a
+  reversal could not tear them apart. It also meant `😀 سلام` was laid out as an
+  English paragraph (the emoji at the wrong end), and two emoji inside a Persian
+  sentence came out in the opposite order to the one they were typed in. Emoji
+  and the other pictographic blocks are neutral now, as Unicode says; Adlam,
+  Hanifi Rohingya and the other right-to-left scripts above U+FFFF are right to
+  left; mathematical digits are digits; and a pair a reversal turns around is put
+  back the right way.
+
+- **Brackets are resolved as pairs** (UAX #9 rule N0). The two halves of
+  `(abc)` were each resolved from their own neighbours, and when those
+  disagreed - a Latin word inside, Persian outside, a number after - the
+  brackets ended up pointing different ways. Both halves now take the
+  direction of what they enclose, the way every browser does it.
+
+- **Windows line endings outside wrapped labels.** `DirectTMP.Prepare` split
+  paragraphs at `\n` only, so the `\r` of every `\r\n` stayed on the end of a
+  right-to-left line and was carried to its front. All three endings are
+  paragraph boundaries now, and each is kept exactly as it was typed.
+
+### Added
+- **`DirectRichText.Prepare(text, shaper, direction)`**, **`Shape(text,
+  shaper)`** and **`Reorder(text, direction)`** - the rich-text-aware versions
+  of the three steps, which `DirectTMP` and `DirectDisplayText` now use. A span
+  tag (`<b>`, `<color>`, `<size>`, `<link>`, `<font>`, `<mark>`, `<u>`,
+  `<noparse>` and the rest) is a style worn by the characters inside it; after
+  reordering each character still wears exactly that, and the tags are written
+  back around every run that shares a style, properly nested, opened and closed
+  again where reordering split a span in two. A sprite, `<space>`, `<pos>` or an
+  unknown tag is one neutral object that moves with its neighbours and is
+  written back as it was typed. `<br>` and `<page>` end a paragraph, as a line
+  break does. A tag left open stays open, and the closing tag that was typed is
+  the one that is written.
+- **`DirectShaper.Shape(text, sourceIndices)`** and
+  **`DirectFontJoiner.Shape(text, sourceIndices)`**, which say where each
+  shaped character came from - what keeps tags in place once a ZWNJ has gone
+  and a lam-alef has become one character.
+
+### Verified
+- `DirectBidi` was compared with a reference UAX #9 implementation (the
+  `unicode-bidi` crate) on 144,000 generated strings of Persian, Arabic and
+  Hebrew letters, Latin, three kinds of digit, brackets, punctuation, marks,
+  emoji, CJK Extension B and Adlam, in all three paragraph directions: every
+  one now comes out in the same order.
+- The rich-text engine was run on 200,000 generated strings with random tags,
+  sprites and line breaks, with and without wrapped lines: the markup it writes
+  is always properly nested, every object comes back exactly once, every
+  visible character keeps the style it had, and the letters are always exactly
+  what the same text with no tags in it produces.
+- 23 new Editor tests (`DirectRichTextTests`), one for each of the sentences
+  above.
+
+### Unchanged
+- Text with no tags in it is reordered exactly as before, and text with no
+  right-to-left letter in it is still returned untouched without being looked
+  at twice. `DirectRichText.Apply`, `DirectTMP.Reorder` and every other public
+  signature are as they were; `DirectDisplayText.Prepare(string, int)`, which
+  Unity DocSnap finds by name, keeps its contract and now keeps IMGUI's
+  `<b>`/`<color>`/`<size>` on their words too.
+
 ## [2.1.15]
 
 ### Fixed

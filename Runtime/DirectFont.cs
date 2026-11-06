@@ -1476,7 +1476,8 @@ namespace UnityDirectTMP
             // only "\n" is emitted.
             // ==========================================
             string[] paragraphs = DirectTMP.Paragraphs(text);
-            var built = new System.Text.StringBuilder(text.Length + paragraphs.Length);
+            var shaped = new System.Text.StringBuilder(text.Length + paragraphs.Length);
+            var starts = new List<int>();
 
             lines = 0;
 
@@ -1485,11 +1486,28 @@ namespace UnityDirectTMP
             // own, so the count is the paragraphs' own lines and nothing else.
             for (int i = 0; i < paragraphs.Length; i++)
             {
-                if (i > 0) { built.Append('\n'); }
-                lines += Paragraph(built, paragraphs[i], slack);
+                if (i > 0) { shaped.Append('\n'); }
+                lines += Paragraph(shaped, starts, paragraphs[i], slack);
             }
 
-            return built.ToString();
+            // ==========================================
+            // ONE reordering for the whole text, told
+            // where the lines break.
+            //
+            // Each line used to be reordered on its own,
+            // which got three things wrong. Its direction
+            // came from its own first letter, so a line
+            // of a Persian paragraph that happened to
+            // start with "TextMeshPro" was laid out left
+            // to right. Its tags were reordered along with
+            // its letters, so <b> came out as a visible
+            // "<b/>". And a tag opened on one line and
+            // closed on the next was a stray half on each.
+            // Now every paragraph is resolved once, every
+            // line is reordered within it, and the tags
+            // are carried from line to line.
+            // ==========================================
+            return DirectRichText.ReorderLines(shaped.ToString(), starts, DirectBidi.AutoDirection, true);
         }
 
         /// <summary>
@@ -1555,78 +1573,31 @@ namespace UnityDirectTMP
         // width it was measured at.
         // ==========================================
 
-        // One paragraph: shaped, broken where TextMeshPro would break it, and
-        // reordered a line at a time. Returns how many display lines it came to.
-        private int Paragraph(System.Text.StringBuilder into, string text, float slack)
+        // One paragraph: shaped, and measured for where TextMeshPro would break
+        // it - the breaks go into starts, as positions in shapedText, and the
+        // whitespace each line broke after is dropped when the whole text is
+        // reordered (DirectRichText.ReorderLines). Returns how many display
+        // lines it came to.
+        private int Paragraph(System.Text.StringBuilder shapedText, List<int> starts, string text, float slack)
         {
-            if (string.IsNullOrEmpty(text)) { into.Append(text); return 1; }
+            if (string.IsNullOrEmpty(text)) { return 1; }
 
             string shaped = DirectTMP.Shape(text, _asset);
+            int offset = shapedText.Length;
+            shapedText.Append(shaped);
 
             int[] breaks = LineBreaksOf(shaped, slack);
 
-            if (breaks == null || breaks.Length <= 1)
-            {
-                // ==========================================
-                // A paragraph that fits on one line has the
-                // most to lose from its trailing whitespace,
-                // not the least.
-                //
-                // It fits BECAUSE that whitespace hangs off
-                // the end for free. Reordering carries it to
-                // the visual left, where it is a leading
-                // space and not free at all - so the one
-                // line becomes two, and this is the branch
-                // that reorders the whole paragraph at once.
-                // Both lines come out internally correct and
-                // in the wrong order.
-                //
-                // Dropping it costs nothing that can be
-                // seen: whitespace at the end of a line is
-                // invisible wherever it ends up.
-                // ==========================================
-                into.Append(DirectTMP.Reorder(shaped.Substring(0, Unhung(shaped, 0, shaped.Length))));
-                return 1;
-            }
+            // A paragraph that fits on one line has the most to lose from its
+            // trailing whitespace, not the least: it fits BECAUSE that
+            // whitespace hangs off the end for free, and reordering would
+            // carry it to the visual left, where it is a leading space and
+            // not free at all. ReorderLines leaves it off every line.
+            if (breaks == null || breaks.Length <= 1) { return 1; }
 
-            for (int i = 0; i < breaks.Length; i++)
-            {
-                if (i > 0) { into.Append('\n'); }
-
-                int start = breaks[i];
-                int end = Unhung(shaped, start, i + 1 < breaks.Length ? breaks[i + 1] : shaped.Length);
-
-                // A line of nothing but the space that ended it. It still
-                // happened, so it is still a line.
-                if (end <= start) { continue; }
-
-                into.Append(DirectTMP.Reorder(shaped.Substring(start, end - start)));
-            }
+            for (int i = 1; i < breaks.Length; i++) { starts.Add(offset + breaks[i]); }
 
             return breaks.Length;
-        }
-
-        /// <summary>
-        /// Where a line ends once the whitespace hanging off the end of it has been left off.
-        /// </summary>
-        private static int Unhung(string text, int start, int end)
-        {
-            while (end > start && Hangs(text[end - 1])) { end--; }
-            return end;
-        }
-
-        /// <summary>
-        /// Whitespace that hangs off the end of a line for free, and is therefore whitespace a
-        /// line can be measured as though it did not have. A no-break space is deliberately not
-        /// on the list: it is there to stop precisely this, and no line is broken after one.
-        /// </summary>
-        private static bool Hangs(char c)
-        {
-            return c == ' '
-                || c == '\t'
-                || (c >= '\u2000' && c <= '\u200A')   // EN QUAD .. HAIR SPACE
-                || c == '\u205F'                        // MEDIUM MATHEMATICAL SPACE
-                || c == '\u3000';                       // IDEOGRAPHIC SPACE
         }
 
         private bool Wraps()

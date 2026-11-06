@@ -44,7 +44,6 @@
 // Pure C#, no Unity types - it runs in an Editor window,
 // a player build and a unit test alike.
 // ==========================================
-using System.Text;
 
 namespace UnityDirectTMP
 {
@@ -98,34 +97,12 @@ namespace UnityDirectTMP
                 return text;
             }
 
-            // Line by line, keeping each line ending exactly as it was. The
-            // reordering works on one paragraph at a time, and a "\r" left on
-            // the end of one would be carried to the front of a right-to-left
-            // line - Unity's own text fields hand back "\r\n".
-            var output = new StringBuilder(text.Length + 8);
-            int start = 0;
-            int i = 0;
-            while (i < text.Length)
-            {
-                char c = text[i];
-                if (c != '\r' && c != '\n') { i++; continue; }
-
-                output.Append(Line(text.Substring(start, i - start), paragraphDirection));
-                int ending = c == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? 2 : 1;
-                output.Append(text, i, ending);
-                i += ending;
-                start = i;
-            }
-            output.Append(Line(text.Substring(start), paragraphDirection));
-
-            return output.ToString();
-        }
-
-        private static string Line(string line, int paragraphDirection)
-        {
-            if (line.Length == 0) { return line; }
-            return DirectRichText.Apply(line, segment =>
-                DirectBidi.Reorder(DirectShaper.Shape(segment), paragraphDirection));
+            // Every paragraph on its own, each line ending kept exactly as it
+            // was - the reordering works on one paragraph at a time, and a
+            // "\r" left on the end of one would be carried to the front of a
+            // right-to-left line (Unity's own text fields hand back "\r\n").
+            // Tags stay on the words they were written around.
+            return DirectRichText.Prepare(text, DirectShaper.Shape, paragraphDirection);
         }
     }
 }

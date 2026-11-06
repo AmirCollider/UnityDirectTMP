@@ -169,9 +169,15 @@ namespace UnityDirectTMP
         /// from Unicode, and every one of them is made available here before
         /// it is emitted.
         /// </summary>
-        public string Shape(string text)
+        public string Shape(string text) => Shape(text, null);
+
+        /// <summary>
+        /// The same, filling <paramref name="sourceIndices"/> with the index in
+        /// <paramref name="text"/> that each character of the result came from.
+        /// </summary>
+        public string Shape(string text, List<int> sourceIndices)
         {
-            string shaped = DirectShaper.Shape(text, Resolve, ResolveLigature, null);
+            string shaped = DirectShaper.Shape(text, Resolve, ResolveLigature, sourceIndices);
 
             // TextMeshPro rebuilds its lookup dictionaries from the character
             // table, and anything that touches the asset can trigger that. The
