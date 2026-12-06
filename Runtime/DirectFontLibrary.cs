@@ -20,6 +20,11 @@ using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
+#if UNITY_6000_3_OR_NEWER
+using ObjectId = UnityEngine.EntityId;
+#else
+using ObjectId = System.Int32;
+#endif
 
 namespace UnityDirectTMP
 {
@@ -29,13 +34,13 @@ namespace UnityDirectTMP
     /// </summary>
     public static class DirectFontSource
     {
-        private static readonly Dictionary<int, Func<byte[]>> s_sources
-            = new Dictionary<int, Func<byte[]>>();
+        private static readonly Dictionary<ObjectId, Func<byte[]>> s_sources
+            = new Dictionary<ObjectId, Func<byte[]>>();
 
         /// <summary>Remembers how to get the file behind a font asset.</summary>
         public static void Remember(TMP_FontAsset asset, Func<byte[]> bytes)
         {
-            if (asset != null && bytes != null) { s_sources[asset.GetInstanceID()] = bytes; }
+            if (asset != null && bytes != null) { s_sources[DirectFontLibrary.IdOf(asset)] = bytes; }
         }
 
         /// <summary>
@@ -48,7 +53,7 @@ namespace UnityDirectTMP
         {
             if (asset == null) { return null; }
 
-            if (s_sources.TryGetValue(asset.GetInstanceID(), out Func<byte[]> source))
+            if (s_sources.TryGetValue(DirectFontLibrary.IdOf(asset), out Func<byte[]> source))
             {
                 try
                 {
@@ -94,7 +99,20 @@ namespace UnityDirectTMP
         /// <summary>The atlas starts at this size and grows by adding pages.</summary>
         public const int AtlasSize = 1024;
 
-        private static readonly Dictionary<string, TMP_FontAsset> s_cache
+        // Unity 6.3 introduced EntityId / Object.GetEntityId(), and Unity 6.5
+        // made Object.GetInstanceID() a compile error (CS0619). Keying caches
+        // directly by EntityId keeps the full 64-bit identity with no
+        // truncation or string conversion, while older Unity versions stay on int.
+#if UNITY_6000_3_OR_NEWER
+        internal static ObjectId IdOf(UnityEngine.Object obj) => obj.GetEntityId();
+#else
+        internal static ObjectId IdOf(UnityEngine.Object obj) => obj.GetInstanceID();
+#endif
+
+        private static readonly Dictionary<ObjectId, TMP_FontAsset> s_fontCache
+            = new Dictionary<ObjectId, TMP_FontAsset>();
+
+        private static readonly Dictionary<string, TMP_FontAsset> s_pathCache
             = new Dictionary<string, TMP_FontAsset>();
 
         // ==========================================
@@ -113,10 +131,11 @@ namespace UnityDirectTMP
         // that importing anything into the project causes -
         // so a font that starts working starts working.
         // ==========================================
-        private static readonly HashSet<string> s_failed = new HashSet<string>();
+        private static readonly HashSet<ObjectId> s_failedFonts = new HashSet<ObjectId>();
+        private static readonly HashSet<string> s_failedPaths = new HashSet<string>();
 
         /// <summary>How many font assets are cached.</summary>
-        public static int CachedCount => s_cache.Count;
+        public static int CachedCount => s_fontCache.Count + s_pathCache.Count;
 
         /// <summary>
         /// Drops every cached font asset. The assets themselves are left for
@@ -124,9 +143,11 @@ namespace UnityDirectTMP
         /// </summary>
         public static int ClearCache()
         {
-            int count = s_cache.Count;
-            s_cache.Clear();
-            s_failed.Clear();
+            int count = s_fontCache.Count + s_pathCache.Count;
+            s_fontCache.Clear();
+            s_pathCache.Clear();
+            s_failedFonts.Clear();
+            s_failedPaths.Clear();
             DirectFontSource.Clear();
             DirectFontJoiner.Clear();
             return count;
@@ -145,9 +166,9 @@ namespace UnityDirectTMP
         {
             if (font == null) { return null; }
 
-            string key = "font:" + font.GetInstanceID();
-            if (s_cache.TryGetValue(key, out TMP_FontAsset cached) && cached != null) { return cached; }
-            if (s_failed.Contains(key)) { return null; }
+            ObjectId key = IdOf(font);
+            if (s_fontCache.TryGetValue(key, out TMP_FontAsset cached) && cached != null) { return cached; }
+            if (s_failedFonts.Contains(key)) { return null; }
 
             TMP_FontAsset asset = null;
             string refused = null;
@@ -205,7 +226,7 @@ namespace UnityDirectTMP
                         // a font that works perfectly well still paid for a
                         // failed CreateFontAsset, and said so in the Console, on
                         // every load, every recompile and every edit.
-                        s_cache[key] = fromFile;
+                        s_fontCache[key] = fromFile;
                         return fromFile;
                     }
                 }
@@ -216,12 +237,12 @@ namespace UnityDirectTMP
                     TMP_FontAsset fromBaked = LoadFromBytes(baked, font.name);
                     if (fromBaked != null)
                     {
-                        s_cache[key] = fromBaked;
+                        s_fontCache[key] = fromBaked;
                         return fromBaked;
                     }
                 }
 
-                s_failed.Add(key);
+                s_failedFonts.Add(key);
 
                 Debug.LogWarning(
                     $"[DirectTMP] '{font.name}' produced no font asset and no file could be read "
@@ -238,7 +259,7 @@ namespace UnityDirectTMP
 
             asset.name = font.name + " (DirectTMP)";
             RememberImported(asset, font);
-            s_cache[key] = asset;
+            s_fontCache[key] = asset;
             return asset;
         }
 
@@ -258,9 +279,8 @@ namespace UnityDirectTMP
                 return null;
             }
 
-            string key = "path:" + resolved;
-            if (s_cache.TryGetValue(key, out TMP_FontAsset cached) && cached != null) { return cached; }
-            if (s_failed.Contains(key)) { return null; }
+            if (s_pathCache.TryGetValue(resolved, out TMP_FontAsset cached) && cached != null) { return cached; }
+            if (s_failedPaths.Contains(resolved)) { return null; }
 
             byte[] bytes;
             try { bytes = File.ReadAllBytes(resolved); }
@@ -273,10 +293,10 @@ namespace UnityDirectTMP
             }
 
             TMP_FontAsset asset = FromBytes(bytes, Path.GetFileNameWithoutExtension(resolved));
-            if (asset == null) { s_failed.Add(key); return null; }
+            if (asset == null) { s_failedPaths.Add(resolved); return null; }
 
             DirectFontSource.Remember(asset, () => File.ReadAllBytes(resolved));
-            s_cache[key] = asset;
+            s_pathCache[resolved] = asset;
             return asset;
         }
 

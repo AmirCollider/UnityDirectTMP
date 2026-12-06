@@ -5,6 +5,37 @@ All notable changes to **Unity DirectTMP** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1]
+
+### Fixed
+- **Compile errors (`CS0619`) on Unity 6.5+ where `Object.GetInstanceID()` is
+  obsolete.** Unity 6.3 introduced `EntityId` and `Object.GetEntityId()` to
+  replace 32-bit integer instance IDs, and Unity 6.5 turned
+  `Object.GetInstanceID()` into a hard compile error:
+
+  ```
+  error CS0619: 'Object.GetInstanceID()' is obsolete: 'Use GetEntityId instead.'
+  ```
+
+  Every cache keyed by object identity — `DirectFontSource`,
+  `DirectFontLibrary`, `DirectFontBytes`, `DirectFontJoiner` and the Editor's
+  `DirectFontInspector` — now uses `EntityId` / `Object.GetEntityId()` on
+  Unity 6000.3 and newer, while keeping `int` / `Object.GetInstanceID()` on
+  older releases back to Unity 2021.3. `DirectFontLibrary` also separates its
+  imported-font cache from its file-path cache so `EntityId` keys are stored
+  directly rather than converted to strings or truncated to `int`.
+
+- **Deprecated `FindObjectsSortMode` overload in `DirectFontReport`.** Unity
+  6.4 deprecated `FindObjectsByType` overloads that take a
+  `FindObjectsSortMode` parameter as part of the same `EntityId` transition.
+  `DirectFontReport` now calls
+  `FindObjectsByType<DirectFont>(FindObjectsInactive.Include)` on Unity 6000.4
+  and newer while keeping the older overloads for earlier releases.
+
+### Unchanged
+- Every public API, serialized field and `.meta` GUID is unchanged, and
+  compatibility from Unity 2021.3 through Unity 6.5+ is preserved.
+
 ## [2.2.0]
 
 ### Fixed

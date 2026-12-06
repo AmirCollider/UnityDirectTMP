@@ -62,6 +62,11 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.TextCore;
 using UnityEngine.TextCore.LowLevel;
+#if UNITY_6000_3_OR_NEWER
+using ObjectId = UnityEngine.EntityId;
+#else
+using ObjectId = System.Int32;
+#endif
 
 namespace UnityDirectTMP
 {
@@ -72,10 +77,10 @@ namespace UnityDirectTMP
     /// </summary>
     public sealed class DirectFontJoiner
     {
-        // One joiner per font asset. Keyed by instance id because a font asset
+        // One joiner per font asset. Keyed by object id because a font asset
         // generated at runtime has no path and no stable name.
-        private static readonly Dictionary<int, DirectFontJoiner> s_joiners
-            = new Dictionary<int, DirectFontJoiner>();
+        private static readonly Dictionary<ObjectId, DirectFontJoiner> s_joiners
+            = new Dictionary<ObjectId, DirectFontJoiner>();
 
         // Private-use codepoints for shapes Unicode never named. The Arabic
         // script has far more letters than the presentation blocks cover -
@@ -153,7 +158,7 @@ namespace UnityDirectTMP
         {
             if (asset == null) { return null; }
 
-            int id = asset.GetInstanceID();
+            ObjectId id = DirectFontLibrary.IdOf(asset);
             if (s_joiners.TryGetValue(id, out DirectFontJoiner existing)) { return existing; }
 
             var joiner = new DirectFontJoiner(asset, bytes ?? (() => DirectFontSource.BytesFor(asset)));

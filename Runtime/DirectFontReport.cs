@@ -231,11 +231,13 @@ namespace UnityDirectTMP
 
         private static DirectFont FindFirst()
         {
-            // Both spellings are deprecated in one Unity version or another and
-            // the package supports 2021.3 upward, so the warning is silenced
-            // rather than the call being made twice.
+            // Every older spelling is deprecated in a newer Unity version and
+            // the package supports 2021.3 upward, so each version gets its
+            // current call and the legacy fallback keeps its warning quiet.
 #pragma warning disable 618
-#if UNITY_2022_2_OR_NEWER
+#if UNITY_6000_4_OR_NEWER
+            DirectFont[] all = FindObjectsByType<DirectFont>(FindObjectsInactive.Include);
+#elif UNITY_2022_2_OR_NEWER
             DirectFont[] all = FindObjectsByType<DirectFont>(FindObjectsInactive.Include, FindObjectsSortMode.None);
 #else
             DirectFont[] all = FindObjectsOfType<DirectFont>(true);

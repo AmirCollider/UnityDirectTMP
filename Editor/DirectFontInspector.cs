@@ -10,6 +10,11 @@
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+#if UNITY_6000_3_OR_NEWER
+using ObjectId = UnityEngine.EntityId;
+#else
+using ObjectId = System.Int32;
+#endif
 
 namespace UnityDirectTMP.EditorTools
 {
@@ -216,12 +221,12 @@ namespace UnityDirectTMP.EditorTools
         // Reading a font file is not free, and OnInspectorGUI runs several
         // times a second. One entry is enough: the Inspector only ever shows a
         // handful of rules, and a font that changes gets a new key.
-        private static readonly System.Collections.Generic.Dictionary<int, int[]> s_coverage
-            = new System.Collections.Generic.Dictionary<int, int[]>();
+        private static readonly System.Collections.Generic.Dictionary<ObjectId, int[]> s_coverage
+            = new System.Collections.Generic.Dictionary<ObjectId, int[]>();
 
         private static int[] CoverageOf(Font font)
         {
-            int key = font.GetInstanceID();
+            ObjectId key = DirectFontLibrary.IdOf(font);
             int[] cached;
             if (s_coverage.TryGetValue(key, out cached)) { return cached; }
 

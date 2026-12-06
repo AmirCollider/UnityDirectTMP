@@ -35,6 +35,11 @@
 // ==========================================
 using System.Collections.Generic;
 using UnityEngine;
+#if UNITY_6000_3_OR_NEWER
+using ObjectId = UnityEngine.EntityId;
+#else
+using ObjectId = System.Int32;
+#endif
 
 namespace UnityDirectTMP
 {
@@ -53,7 +58,7 @@ namespace UnityDirectTMP
         // Reading a TextAsset's bytes copies the array every time, and the
         // joiner asks once per font asset - but a scene reload asks again, and
         // a 7 MB CJK face is not something to copy for no reason.
-        private static readonly Dictionary<int, byte[]> s_cache = new Dictionary<int, byte[]>();
+        private static readonly Dictionary<ObjectId, byte[]> s_cache = new Dictionary<ObjectId, byte[]>();
 
         /// <summary>The table, or null when this project has never baked one.</summary>
         public static DirectFontBytesTable Table
@@ -78,7 +83,7 @@ namespace UnityDirectTMP
         {
             if (font == null) { return null; }
 
-            int id = font.GetInstanceID();
+            ObjectId id = DirectFontLibrary.IdOf(font);
             if (s_cache.TryGetValue(id, out byte[] cached)) { return cached; }
 
             DirectFontBytesTable table = Table;
